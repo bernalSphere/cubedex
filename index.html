@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#091820">
+<title>CubeDex Sky Scanner</title>
+<link rel="manifest" href="manifest.json">
+<style>
+    * {
+        box-sizing: border-box
+    }
+
+    body {
+        margin: 0;
+        background: #091820;
+        color: #dcebef;
+        font: 15px system-ui
+    }
+
+    main {
+        max-width: 480px;
+        margin: auto;
+        padding: 20px
+    }
+
+    h1 {
+        font-size: 23px;
+        letter-spacing: 3px;
+        color: #75e4ca
+    }
+
+    small,
+    p {
+        color: #a6bbc5
+    }
+
+    button,
+    input {
+        font: inherit
+    }
+
+    button {
+        background: #17333d;
+        color: #bceee4;
+        border: 1px solid #39616a;
+        border-radius: 9px;
+        padding: 12px;
+        cursor: pointer
+    }
+
+    button.primary {
+        background: #75e4ca;
+        color: #09221e
+    }
+
+    nav {
+        display: flex;
+        gap: 6px;
+        margin: 12px 0
+    }
+
+    nav button {
+        flex: 1;
+        padding: 10px 4px
+    }
+
+    canvas {
+        width: 100%;
+        aspect-ratio: 1;
+        display: block
+    }
+
+    section {
+        border: 1px solid #31515c;
+        border-radius: 12px;
+        padding: 14px;
+        margin: 12px 0
+    }
+
+    #camera {
+        width: 100%;
+        display: none
+    }
+
+    #model {
+        perspective: 600px;
+        height: 170px;
+        display: grid;
+        place-items: center;
+        touch-action: none
+    }
+
+    .cube {
+        position: relative;
+        width: 65px;
+        height: 130px;
+        transform-style: preserve-3d;
+        transform: rotateX(-20deg) rotateY(35deg)
+    }
+
+    .face {
+        position: absolute;
+        background: repeating-linear-gradient(0deg, #193c69 0 18px, #7598b5 19px 20px);
+        border: 4px solid #aebcc4;
+        width: 65px;
+        height: 130px;
+        display: grid;
+        place-items: center;
+        font-size: 12px
+    }
+
+    .net {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 3px
+    }
+
+    .net button {
+        height: 65px;
+        background: #193c69
+    }
+
+    a {
+        color: #75e4ca
+    }
+
+    label {
+        display: block;
+        margin: 10px 0
+    }
+
+    input[type=range] {
+        width: 100%;
+        accent-color: #75e4ca
+    }
+</style>
+<main>
+    <h1>◈ CUBEDEX</h1><small id="status">SIMULATION · positions fictives</small>
+    <nav><button onclick="tab('scan')">Radar</button><button onclick="tab('dex')">Collection</button><button
+            onclick="tab('settings')">Réglages</button></nav>
+    <div id="scan"><button class="primary" id="enable">Activer les capteurs</button> <button
+            id="cam">Caméra</button><video id="camera" playsinline autoplay muted></video><canvas id="radar" width="640"
+            height="640"></canvas><small id="heading"></small><label id="manual">Azimut manuel<input id="az"
+                type="range" min="0" max="359" value="0">Élévation<input id="el" type="range" min="-90" max="90"
+                value="45"></label>
+        <section id="target"></section>
+    </div>
+    <div id="dex" hidden>
+        <h2>Ma collection</h2>
+        <div id="collection"></div>
+        <section id="detail" hidden></section>
+    </div>
+    <div id="settings" hidden>
+        <h2>Mode orbital</h2>
+        <p>Le mode réel nécessite Internet, une position GPS et des éléments orbitaux récents. Les positions sont
+            calculées, pas détectées par radio.</p><button id="live">Charger les orbites réelles</button> <button
+            id="demo">Simulation</button>
+        <p id="loadmsg"></p>
+        <p>Sources : <a href="https://celestrak.org/">CelesTrak</a> · <a href="https://db.satnogs.org/">SatNOGS</a></p>
+        <p>Sur iPhone : ouvrir via HTTPS dans Safari, puis Partager → Sur l’écran d’accueil.</p>
+    </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script>
+    const $ = id => document.getElementById(id); let az = 0, el = 45, loc = null, live = false, records = [], selected = null, manual = true; let catalog = [{id: '49263', name: 'CUTE', type: '6U · Astrophysique', info: 'Spectroscopie ultraviolette des atmosphères d’exoplanètes. Lancé en 2021.', az: 8, el: 48}, {id: '43015', name: 'ASTERIA', type: '6U · Astronomie', info: 'Démonstrateur de pointage précis pour la photométrie stellaire. Mission historique.', az: 75, el: 35}, {id: '40967', name: 'AAUSAT5', type: '1U · Technologie', info: 'Mission étudiante de réception AIS maritime. Mission historique.', az: 280, el: 25}]; let saved = []; try {saved = JSON.parse(localStorage.getItem('cubedex') || '[]')} catch (e) { } function tab(t) {for (let x of ['scan', 'dex', 'settings']) $(x).hidden = x !== t; if (t === 'dex') collection()}; function gps() {return new Promise((ok, no) => navigator.geolocation.getCurrentPosition(p => {loc = p.coords; ok(loc)}, no, {enableHighAccuracy: true, timeout: 15000}))} $('enable').onclick = async () => {try {if (typeof DeviceOrientationEvent === 'undefined') throw Error('Capteur indisponible'); if (DeviceOrientationEvent.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') throw Error('Autorisation refusée'); window.addEventListener('deviceorientation', e => {if (e.webkitCompassHeading != null || e.alpha != null) {az = e.webkitCompassHeading ?? (360 - e.alpha) % 360; el = Math.max(-90, Math.min(90, (e.beta ?? 90) - 90)); manual = false; $('manual').hidden = true} }, true); $('enable').textContent = 'Capteurs autorisés'; gps().catch(() => { })} catch (e) {$('enable').textContent = e.message + ' — mode manuel'} }; $('az').oninput = e => az = +e.target.value; $('el').oninput = e => el = +e.target.value; let stream; $('cam').onclick = async () => {try {if (stream) {stream.getTracks().forEach(t => t.stop()); stream = null; $('camera').style.display = 'none'; return } stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false}); $('camera').srcObject = stream; $('camera').style.display = 'block'} catch (e) {alert('Caméra indisponible : HTTPS et autorisation nécessaires.')} };
+    $('live').onclick = async () => {try {$('loadmsg').textContent = 'Chargement…'; if (!window.satellite) throw Error('Bibliothèque orbitale non chargée'); await gps(); let r = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=cubesat&FORMAT=TLE'); if (!r.ok) throw Error('Source orbitale indisponible'); let lines = (await r.text()).trim().split(/\r?\n/); records = []; for (let i = 0; i + 2 < lines.length; i++) {if (lines[i + 1].startsWith('1 ') && lines[i + 2].startsWith('2 ')) {let sat = satellite.twoline2satrec(lines[i + 1], lines[i + 2]); if (Math.abs(Date.now() / 86400000 + 2440587.5 - sat.jdsatepoch) < 14) records.push({name: lines[i].trim(), id: sat.satnum, sat}); i += 2} } if (!records.length) throw Error('Aucune orbite récente'); live = true; $('status').textContent = 'MODE ORBITAL · positions estimées'; $('loadmsg').textContent = records.length + ' orbites récentes chargées'; tab('scan')} catch (e) {$('loadmsg').textContent = e.message + ' — simulation conservée'} }; $('demo').onclick = () => {live = false; $('status').textContent = 'SIMULATION · positions fictives'; tab('scan')}; function positions() {if (!live) return catalog; let now = new Date(), gm = satellite.gstime(now), obs = {longitude: loc.longitude * Math.PI / 180, latitude: loc.latitude * Math.PI / 180, height: (loc.altitude || 0) / 1000}; return records.flatMap(r => {try {let p = satellite.propagate(r.sat, now).position; if (!p) return []; let a = satellite.ecfToLookAngles(obs, satellite.eciToEcf(p, gm)); return [{...r, az: a.azimuth * 180 / Math.PI, el: a.elevation * 180 / Math.PI, range: a.rangeSat, type: 'CubeSat · NORAD ' + r.id, info: 'Fiche orbitale CelesTrak. Architecture non documentée dans ce prototype.'}]} catch (e) {return []} })} let c = $('radar'), ctx = c.getContext('2d'); function draw() {ctx.clearRect(0, 0, 640, 640); ctx.fillStyle = '#102832'; ctx.beginPath(); ctx.arc(320, 320, 290, 0, 7); ctx.fill(); ctx.strokeStyle = '#315761'; ctx.lineWidth = 2; for (let r of [95, 190, 290]) {ctx.beginPath(); ctx.arc(320, 320, r, 0, 7); ctx.stroke()} ctx.beginPath(); ctx.moveTo(30, 320); ctx.lineTo(610, 320); ctx.moveTo(320, 30); ctx.lineTo(320, 610); ctx.stroke(); ctx.fillStyle = '#75e4ca'; ctx.font = '20px system-ui'; ctx.textAlign = 'center'; ctx.fillText('AXE DE VISÉE', 320, 25); ctx.strokeStyle = '#75e4ca'; ctx.beginPath(); ctx.arc(320, 320, 35, 0, 7); ctx.stroke(); let best = Infinity, hit = null; for (let p of positions()) {if (p.el < 0) continue; let d = ((p.az - az + 540) % 360) - 180, dy = p.el - el; let angle = Math.acos(Math.max(-1, Math.min(1, Math.sin(el * Math.PI / 180) * Math.sin(p.el * Math.PI / 180) + Math.cos(el * Math.PI / 180) * Math.cos(p.el * Math.PI / 180) * Math.cos(d * Math.PI / 180)))) * 180 / Math.PI; if (angle < best) {best = angle; hit = p} if (Math.abs(d) > 90 || Math.abs(dy) > 90) continue; let x = 320 + d * 3, y = 320 - dy * 3; ctx.fillStyle = angle < 12 ? '#75e4ca' : '#8ba8b6'; ctx.fillRect(x - 5, y - 5, 10, 10); ctx.font = '17px system-ui'; ctx.fillText(p.name, x, y - 12)} selected = best < 12 ? hit : null; $('heading').textContent = `Azimut ${Math.round(az)}° · Élévation ${Math.round(el)}°`; let key = selected ? selected.id + live : 'none'; if ($('target').dataset.key !== key) {$('target').dataset.key = key; $('target').replaceChildren(); let h = document.createElement('h3'); h.textContent = selected ? selected.name : 'Recherche de cible…'; $('target').append(h); let p = document.createElement('p'); p.textContent = selected ? selected.type : 'Oriente le viseur vers un point du radar.'; $('target').append(p); if (selected) {let b = document.createElement('button'); b.className = 'primary'; b.textContent = 'Enregistrer la découverte'; b.onclick = capture; $('target').append(b)} } } setInterval(draw, 400); draw(); function capture() {if (!selected) return; let p = selected; if (!saved.some(x => x.id === p.id && x.live === live)) {saved.push({id: p.id, name: p.name, type: p.type, info: p.info, live, date: new Date().toISOString()}); try {localStorage.setItem('cubedex', JSON.stringify(saved))} catch (e) {alert('Stockage local indisponible')} } tab('dex'); detail(saved.find(x => x.id === p.id && x.live === live))} function collection() {$('collection').replaceChildren(); if (!saved.length) $('collection').textContent = 'Aucune découverte pour le moment.'; for (let p of saved) {let b = document.createElement('button'); b.style.display = 'block'; b.style.width = '100%'; b.style.marginBottom = '8px'; b.textContent = p.name + ' · ' + (p.live ? 'Orbital' : 'Simulation'); b.onclick = () => detail(p); $('collection').append(b)} } function detail(p) {let d = $('detail'); d.hidden = false; d.replaceChildren(); let h = document.createElement('h2'); h.textContent = p.name; d.append(h); let t = document.createElement('p'); t.textContent = p.info + ' — ' + new Date(p.date).toLocaleDateString('fr-FR'); d.append(t); let model = document.createElement('div'); model.id = 'model'; model.innerHTML = '<div class="cube"><div class="face" style="transform:translateZ(32px)">+Z</div><div class="face" style="transform:rotateY(180deg) translateZ(32px)">−Z</div><div class="face" style="transform:rotateY(90deg) translateZ(32px)">+X</div><div class="face" style="transform:rotateY(-90deg) translateZ(32px)">−X</div><div class="face" style="height:65px;transform:rotateX(90deg) translateZ(32px)">+Y</div><div class="face" style="height:65px;transform:translateY(97px) rotateX(-90deg)">−Y</div></div>'; d.append(model); let x = 35, y = -20, prev = null; model.onpointerdown = e => {prev = [e.clientX, e.clientY]; model.setPointerCapture(e.pointerId)}; model.onpointermove = e => {if (prev) {x += e.clientX - prev[0]; y -= e.clientY - prev[1]; model.firstChild.style.transform = `rotateX(${y}deg) rotateY(${x}deg)`; prev = [e.clientX, e.clientY]} }; model.onpointerup = () => prev = null; let note = document.createElement('p'); note.textContent = 'Géométrie générique illustrative, non CAO du satellite.'; d.append(note); let b = document.createElement('button'); b.textContent = 'Déplier les faces'; d.append(b); let net = document.createElement('div'); net.className = 'net'; net.style.display = 'none'; d.append(net); let info = document.createElement('p'); d.append(info);['+Y', '−X', '+Z', '+X', '−Z', '−Y'].forEach((f, i) => {let a = document.createElement('button'); a.textContent = f; if (i === 0 || i === 5) a.style.gridColumn = '2'; a.onclick = () => info.textContent = 'Face ' + f + ' : surface illustrative. Configuration réelle non vérifiée.'; net.append(a)}); b.onclick = () => {let flat = net.style.display === 'none'; net.style.display = flat ? 'grid' : 'none'; model.style.display = flat ? 'none' : 'grid'; b.textContent = flat ? 'Vue 3D' : 'Déplier les faces'}} if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+</script>
+
+</html>
