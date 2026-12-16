@@ -1,1 +1,2 @@
-# cubedex
+# CubeDex V0.3 — CUTE
+Déposer les fichiers à la racine du dépôt GitHub Pages (main / root). Ouvrir via Safari HTTPS. Aucune caméra. Radar et collection conservés. Dans Collection > Explorer CUTE · Archives : modèle 3D schématique, modes orbital, replié, éclaté et flatmap. Glisser pour tourner, toucher pour identifier. Les positions des pièces et dimensions des panneaux sont approximatives. Sources : https://lasp.colorado.edu/cute/mission-overview/ et ses pages Instrument Design et Integration and Testing. Mission terminée en juillet 2026. Le radar réel dépend de CelesTrak, satellite.js et des permissions GPS/orientation. Non testé sur iPhone. Les captures simulées restent distinctes des captures orbitales.
